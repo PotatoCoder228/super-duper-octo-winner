@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  
+  <style>
+    body {
+      font-family: 'Times New Roman', serif;
+      margin: 25px;
+      background-color: #fafafa;
+    }
+    .main_title {
+      margin: 0 0 18px;
+      font-size: 31px;
+      font-weight: bold;
+      color: #2c3e50;
+    }
+    .input_label {
+      display: block;
+      margin: 12px 0 5px;
+      font-weight: 500;
+    }
+    .text_field {
+      width: 270px;
+      padding: 4px;
+      border: 1px solid #ccc;
+    }
+    .submit_button {
+      margin-top: 18px;
+      padding: 6px 16px;
+      background-color: #4a6fa5;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    .submit_button:hover {
+      background-color: #3a5a8c;
+    }
+    .status_message {
+      margin-top: 12px;
+      padding: 8px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h1 class="main_title">Аталян Александр Эдуардович</h1>
+
+  <label class="input_label" for="surname_field">Фамилия:</label>
+  <input class="text_field" id="surname_field" type="text" />
+
+  <label class="input_label" for="rubles_amount">Сумма в рублях:</label>
+  <input class="text_field" id="rubles_amount" type="number" min="0" step="0.01" />
+
+  <button class="submit_button" id="send_button">Отправить</button>
+
+  <div class="status_message" id="status_container"></div>
+
+  <script>
+    const GOOGLE_FORM_URL = "https://docs.google.com/forms/u/0/d/e/1FAIpQLSc_sJpZ-t2y-Mt_HsDADgh4-et7OGLGFqZNXseLRQlGwciWoQ/formResponse";
+    const NAME_FIELD_ID = "entry.138719531";
+    const RUBLES_FIELD_ID = "entry.1949578643";
+    const CURRENCY_API_URL = "https://www.cbr-xml-daily.ru/daily_json.js";
+
+    const surnameInputElement = document.getElementById("surname_field");
+    const rublesInputElement = document.getElementById("rubles_amount");
+    const sendButtonElement = document.getElementById("send_button");
+    const statusDisplayElement = document.getElementById("status_container");
+
+    async function fetchCurrentExchangeRate() {
+      const serverResponse = await fetch(CURRENCY_API_URL, { cache: "no-cache" });
+      const responseData = await serverResponse.json();
+      const yuanCurrency = responseData.Valute.CNY;
+      const rublesPerOneYuan = yuanCurrency.Value / (yuanCurrency.Nominal || 1);
+      return { rublesPerOneYuan, serverDate: responseData.Date };
+    }
+
+    function convertRublesToYuan(rublesAmount, rublesPerYuan) {
+      if (!isFinite(rublesAmount) || rublesAmount < 0 || !isFinite(rublesPerYuan) || rublesPerYuan <= 0) {
+        return null;
+      }
+      return rublesAmount / rublesPerYuan;
+    }
+
+    sendButtonElement.addEventListener("click", async function() {
+      statusDisplayElement.style.color = "";
+      statusDisplayElement.textContent = "";
+
+      const userSurname = surnameInputElement.value.trim();
+      const userRublesAmount = parseFloat(rublesInputElement.value);
+
+      if (!userSurname) {
+        statusDisplayElement.textContent = "Пожалуйста, укажите фамилию.";
+        return;
+      }
+      if (!isFinite(userRublesAmount) || userRublesAmount < 0) {
+        statusDisplayElement.textContent = "Пожалуйста, введите корректную сумму в рублях.";
+        return;
+      }
+
+      sendButtonElement.disabled = true;
+      sendButtonElement.textContent = "Выполняется отправка...";
+
+      try {
+        const exchangeRateData = await fetchCurrentExchangeRate();
+        const yuanAmount = convertRublesToYuan(userRublesAmount, exchangeRateData.rublesPerOneYuan);
+        
+        if (yuanAmount === null) {
+          throw new Error("calculation_error");
+        }
+
+        const requestParameters = new URLSearchParams({
+          [NAME_FIELD_ID]: userSurname,
+          [RUBLES_FIELD_ID]: yuanAmount.toFixed(2),
+        });
+
+        await fetch(GOOGLE_FORM_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+          body: requestParameters.toString(),
+        });
+
+        statusDisplayElement.style.color = "#27ae60";
+        statusDisplayElement.textContent = `Данные отправлены: ${yuanAmount.toFixed(2)} CNY. Курс обмена: 1 CNY = ${exchangeRateData.rublesPerOneYuan.toFixed(4)} ₽`;
+      } catch (error) {
+        statusDisplayElement.textContent = "Не удалось отправить данные. Попробуйте позже.";
+        console.error("Ошибка:", error);
+      } finally {
+        sendButtonElement.disabled = false;
+        sendButtonElement.textContent = "Отправить";
+      }
+    });
+  </script>
+</body>
+</html>
